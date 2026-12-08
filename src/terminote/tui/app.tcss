@@ -1,0 +1,104 @@
+Screen {
+    layout: vertical;
+}
+
+#top {
+    height: 3;
+    padding: 0 1;
+}
+#logo {
+    width: 14;
+    height: 3;
+    content-align: left middle;
+    text-style: bold;
+    color: $accent;
+}
+#search {
+    width: 1fr;
+}
+
+#body {
+    height: 1fr;
+}
+#sidebar {
+    width: 18;
+    border-right: tall $panel;
+    background: $surface;
+}
+#sidebar > ListItem {
+    padding: 0 1;
+}
+#views {
+    width: 1fr;
+    padding: 0 1;
+}
+#views > Vertical {
+    height: 1fr;
+}
+.view-title {
+    height: 1;
+    margin: 0 0 1 0;
+    text-style: bold;
+}
+.placeholder {
+    color: $text-muted;
+    padding: 1 2;
+}
+TrackTable {
+    height: 1fr;
+}
+
+#player {
+    height: 4;
+    border-top: tall $panel;
+    background: $surface;
+    padding: 0 1;
+}
+#now-row {
+    height: 1;
+    margin: 0 0 1 0;
+}
+#now-title {
+    width: 1fr;
+}
+#up-next {
+    width: auto;
+    max-width: 50%;
+}
+#controls {
+    height: 1;
+}
+#controls > Button {
+    min-width: 3;
+    width: 3;
+    height: 1;
+    margin: 0 1 0 0;
+    padding: 0;
+    border: none;
+    background: $surface;
+    color: $text;
+    text-style: bold;
+}
+#controls > Button:hover {
+    background: $accent;
+}
+#controls > Button:focus {
+    text-style: bold reverse;
+}
+#controls > Label {
+    height: 1;
+    margin: 0 1;
+}
+#vol-label, #autoplay-label {
+    margin: 0 0 0 2;
+}
+#controls > Switch {
+    height: 1;
+    width: 6;
+    border: none;
+    padding: 0;
+}
+#command {
+    height: 3;
+    margin: 0 1;
+}

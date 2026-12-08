@@ -71,6 +71,9 @@ class FakePlayer:
         if self.on_end:
             self.on_end(EndReason.STOPPED)
 
+    def seek(self, seconds: float) -> None:
+        self.position = seconds
+
     def close(self) -> None:
         self.closed = True
 

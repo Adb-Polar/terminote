@@ -58,6 +58,9 @@ class MpvPlayer:
     def stop(self) -> None:
         self._mpv.stop()
 
+    def seek(self, seconds: float) -> None:
+        self._mpv.seek(max(0.0, seconds), reference="absolute")
+
     def close(self) -> None:
         self._mpv.terminate()
 
