@@ -1,6 +1,6 @@
 [project]
 name = "terminote"
-version = "0.1.0"
+version = "0.2.0"
 description = "A lightweight terminal music streaming app: type `play <title>` and it streams."
 readme = "README.md"
 requires-python = ">=3.11"

@@ -31,3 +31,10 @@ def test_rejects_invalid_toml(tmp_path):
 def test_rejects_unknown_source():
     with pytest.raises(ConfigError):
         Config.from_dict({"search": {"source": "napster"}})
+
+
+def test_autoplay_setting():
+    assert Config().autoplay is True
+    assert Config.from_dict({"player": {"autoplay": False}}).autoplay is False
+    with pytest.raises(ConfigError):
+        Config.from_dict({"player": {"autoplay": "nope"}})

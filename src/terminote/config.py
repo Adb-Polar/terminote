@@ -29,6 +29,8 @@ class Config:
     volume: int = 80
     """Starting volume, 0 to 100."""
     source: str = "youtube"
+    autoplay: bool = True
+    """Play related songs when the queue runs out."""
 
     @classmethod
     def load(cls, path: Path | None = None) -> Config:
@@ -51,6 +53,10 @@ class Config:
             if not isinstance(volume, int) or isinstance(volume, bool) or not 0 <= volume <= 100:
                 raise ConfigError("player.volume must be a whole number from 0 to 100.")
             cfg.volume = volume
+        if "autoplay" in player:
+            if not isinstance(player["autoplay"], bool):
+                raise ConfigError("player.autoplay must be true or false.")
+            cfg.autoplay = player["autoplay"]
         if "source" in raw.get("search", {}):
             source = raw["search"]["source"]
             if source != "youtube":

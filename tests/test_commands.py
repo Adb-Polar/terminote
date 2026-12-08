@@ -69,3 +69,63 @@ def test_markup_in_titles_is_escaped(ctrl, source):
 
     source.tracks = [make_track(title="[red]x[/red]", artist=None)]
     assert "\\[red]" in dispatch(ctrl, "play x").text
+
+
+def _ctrl_with(*titles, autoplay=False):
+    from terminote.controller import Controller
+
+    from .conftest import FakePlayer, FakeSource, make_track, run_now
+
+    source = FakeSource()
+    source.by_query = {t: make_track(id=t, title=t.title()) for t in titles}
+    return Controller(source, FakePlayer(), autoplay=autoplay, run_in_background=run_now)
+
+
+def test_queue_commands():
+    ctrl = _ctrl_with("alpha", "bravo", "charlie")
+    assert "Now playing" in dispatch(ctrl, "queue alpha").text
+    assert "#1" in dispatch(ctrl, "queue bravo").text
+    assert "#2" in dispatch(ctrl, "add charlie").text
+    listing = dispatch(ctrl, "queue").text
+    assert listing.index("Bravo") < listing.index("Charlie")
+    assert "Up next:[/dim] Bravo" in dispatch(ctrl, "now").text
+    assert "Removed" in dispatch(ctrl, "remove 1").text
+    assert not dispatch(ctrl, "remove 9").ok
+    assert "Cleared 1 song" in dispatch(ctrl, "queue clear").text
+    assert "empty" in dispatch(ctrl, "queue").text
+
+
+def test_skip_command():
+    ctrl = _ctrl_with("alpha", "bravo")
+    dispatch(ctrl, "play alpha")
+    dispatch(ctrl, "queue bravo")
+    assert "Bravo" in dispatch(ctrl, "skip").text
+    assert "stopped" in dispatch(ctrl, "next").text
+    assert not dispatch(ctrl, "skip").ok
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("vol", "Volume 80"),
+        ("vol 30", "Volume 30"),
+        ("vol +10", "Volume 90"),
+        ("vol -100", "Volume 0"),
+        ("v 55%", "Volume 55"),
+    ],
+)
+def test_volume_command(ctrl, line, expected):
+    assert dispatch(ctrl, line).text == expected
+
+
+@pytest.mark.parametrize("line", ["vol loud", "vol 101", "vol 50db"])
+def test_volume_command_rejects(ctrl, line):
+    assert not dispatch(ctrl, line).ok
+
+
+def test_autoplay_command(ctrl):
+    assert dispatch(ctrl, "autoplay").text == "Autoplay is on."
+    assert dispatch(ctrl, "autoplay off").text == "Autoplay is off."
+    assert not ctrl.autoplay
+    assert dispatch(ctrl, "autoplay on").text == "Autoplay is on."
+    assert not dispatch(ctrl, "autoplay maybe").ok
