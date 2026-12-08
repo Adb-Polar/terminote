@@ -129,3 +129,29 @@ def test_autoplay_command(ctrl):
     assert not ctrl.autoplay
     assert dispatch(ctrl, "autoplay on").text == "Autoplay is on."
     assert not dispatch(ctrl, "autoplay maybe").ok
+
+
+@pytest.mark.parametrize(("text", "seconds"), [("90", 90), ("1:30", 90), ("1:02:03", 3723)])
+def test_parse_time(text, seconds):
+    from terminote.commands import parse_time
+
+    assert parse_time(text) == seconds
+
+
+@pytest.mark.parametrize("text", ["", "a", "1:2:3:4", "-5"])
+def test_parse_time_rejects(text):
+    from terminote.commands import parse_time
+
+    with pytest.raises(ValueError):
+        parse_time(text)
+
+
+def test_seek_prev_and_ui_commands(ctrl, player):
+    dispatch(ctrl, "play song")
+    assert dispatch(ctrl, "seek 1:30").text == "Jumped to 1:30"
+    assert dispatch(ctrl, "seek -30").text == "Jumped to 1:00"
+    assert dispatch(ctrl, "seek +15").text == "Jumped to 1:15"
+    assert not dispatch(ctrl, "seek soon").ok
+    assert "Song" in dispatch(ctrl, "prev").text
+    assert player.position == 0
+    assert dispatch(ctrl, "ui").open_ui

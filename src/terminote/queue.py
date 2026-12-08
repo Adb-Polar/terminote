@@ -42,6 +42,23 @@ class PlayQueue:
             self._items.append(track)
             return len(self._items)
 
+    def insert(self, position: int, track: Track) -> int:
+        """Insert at a 1-based position (clamped). Returns the position used."""
+        with self._lock:
+            index = max(0, min(len(self._items), position - 1))
+            self._items.insert(index, track)
+            return index + 1
+
+    def move(self, source: int, target: int) -> None:
+        """Move the song at 1-based `source` so it ends up at 1-based `target`."""
+        with self._lock:
+            n = len(self._items)
+            if not (1 <= source <= n and 1 <= target <= n):
+                raise IndexError((source, target))
+            track = self._items[source - 1]
+            del self._items[source - 1]
+            self._items.insert(target - 1, track)
+
     def pop(self) -> Track | None:
         with self._lock:
             return self._items.popleft() if self._items else None

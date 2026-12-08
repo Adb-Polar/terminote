@@ -84,3 +84,16 @@ def test_fresh_filters_history_excluded_and_duplicates():
     ]
     picks = fresh(candidates, h, exclude=[make_track(id="q", title="Queued")])
     assert [t.id for t in picks] == ["n1", "n2"]
+
+
+def test_insert_and_move():
+    q = PlayQueue()
+    a, b, c = make_track(id="a"), make_track(id="b"), make_track(id="c")
+    q.add(a)
+    q.add(b)
+    assert q.insert(1, c) == 1
+    assert q.insert(99, make_track(id="z")) == 4
+    q.move(1, 3)
+    assert [t.id for t in q.items()] == ["a", "b", "c", "z"]
+    with pytest.raises(IndexError):
+        q.move(0, 1)

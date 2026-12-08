@@ -22,6 +22,9 @@ RELATED_BATCH = 15
 """How many related songs to ask the source for each time autoplay runs dry."""
 MAX_ADVANCE_ATTEMPTS = 3
 """Songs to try before giving up when the next ones fail to load."""
+RESTART_THRESHOLD = 3.0
+"""`previous` restarts the current song if it has played longer than this."""
+PLAYED_LIMIT = 200
 
 
 class State(Enum):
@@ -81,6 +84,8 @@ class Controller:
         self._generation = 0
         """Bumped on every start and stop, so stale background work can tell."""
         self._autoplay_next: list[Track] = []
+        self._played: list[Track] = []
+        """Songs started this session, oldest first, for `previous` and the History view."""
         self._related_seed: str | None = None
         """Id of the last song related songs were loaded for, so an empty mix isn't refetched."""
         self._prefetched: tuple[str, str] | None = None
@@ -94,15 +99,28 @@ class Controller:
 
     # -- events -------------------------------------------------------------
 
-    def on_start(self, listener: StartListener) -> None:
-        self._on_start.append(listener)
+    # Each on_* returns a function that removes the listener again, so a front
+    # end (the TUI) can listen only while it is open.
 
-    def on_end(self, listener: EndListener) -> None:
-        self._on_end.append(listener)
+    def on_start(self, listener: StartListener) -> Callable[[], None]:
+        return self._listen(self._on_start, listener)
 
-    def on_error(self, listener: ErrorListener) -> None:
+    def on_end(self, listener: EndListener) -> Callable[[], None]:
+        return self._listen(self._on_end, listener)
+
+    def on_error(self, listener: ErrorListener) -> Callable[[], None]:
         """Errors from background work, which has no caller to raise to."""
-        self._on_error.append(listener)
+        return self._listen(self._on_error, listener)
+
+    @staticmethod
+    def _listen(listeners: list, listener) -> Callable[[], None]:
+        listeners.append(listener)
+
+        def remove() -> None:
+            if listener in listeners:
+                listeners.remove(listener)
+
+        return remove
 
     def _emit_error(self, message: str) -> None:
         for listener in list(self._on_error):
@@ -155,22 +173,68 @@ class Controller:
                 self._autoplay_next.clear()
                 self._related_seed = None
         self.history.add(track)
+        with self._lock:
+            self._played.append(track)
+            del self._played[:-PLAYED_LIMIT]
         self.player.play(stream)  # replaces whatever was playing
         for listener in list(self._on_start):
             listener(track, origin)
         self._schedule_prefetch()
         return track
 
+    def search(self, query: str, limit: int = 20) -> list[Track]:
+        return self.source.search(query, limit=limit)
+
+    def add_to_queue(self, track: Track, *, next_up: bool = False) -> int:
+        """Queue a track you already have. Returns its position, or 0 if it started."""
+        if self._current is None:
+            self.play_track(track, Origin.QUEUE)
+            return 0
+        position = self.queue.insert(1, track) if next_up else self.queue.add(track)
+        if position == 1:
+            self._schedule_prefetch()
+        return position
+
+    def move_in_queue(self, source: int, target: int) -> None:
+        self.queue.move(source, target)
+        if 1 in (source, target):
+            self._schedule_prefetch()
+
+    def previous(self) -> Track:
+        """Restart the song, or go back to the one before if it just started."""
+        current = self._require_track()
+        if (self.player.position or 0) > RESTART_THRESHOLD:
+            self.player.seek(0)
+            return current
+        with self._lock:
+            before = self._played[-2] if len(self._played) >= 2 else None
+            if before is not None:
+                del self._played[-2:]  # play_track adds `before` back
+        if before is None:
+            self.player.seek(0)
+            return current
+        self.queue.insert(1, current)  # so `next` returns to where you were
+        return self.play_track(before, Origin.QUEUE)
+
+    def seek(self, seconds: float) -> float:
+        self._require_track()
+        duration = self.player.duration
+        target = max(0.0, seconds if duration is None else min(seconds, max(duration - 1, 0)))
+        self.player.seek(target)
+        return target
+
+    def seek_by(self, delta: float) -> float:
+        return self.seek((self.player.position or 0) + delta)
+
+    def played(self) -> list[Track]:
+        """Songs started this session, newest first."""
+        with self._lock:
+            return list(reversed(self._played))
+
     def enqueue(self, query: str) -> tuple[Track, int]:
         """Add a song to the queue. Returns its position, or 0 if it started right away."""
         track = self.find(query)
-        if self._current is None:
-            self.play_track(track, Origin.QUEUE)
-            return track, 0
-        position = self.queue.add(track)
-        if position == 1:
-            self._schedule_prefetch()
-        return track, position
+        return track, self.add_to_queue(track)
 
     def skip(self) -> Track | None:
         """Play the next song. Returns it, or None if nothing was up next (playback stops)."""

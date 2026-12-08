@@ -21,6 +21,7 @@ class Reply:
     text: str
     ok: bool = True
     quit: bool = False
+    open_ui: bool = False
 
 
 Handler = Callable[[Controller, str], Reply]
@@ -222,6 +223,36 @@ def _autoplay(ctrl: Controller, args: str) -> Reply:
     return Reply(f"Autoplay is {'on' if ctrl.autoplay else 'off'}.")
 
 
+@command(
+    "prev",
+    "prev",
+    "Restart the song, or go back to the previous one if it just started.",
+    aliases=("previous", "back", "b"),
+    busy="Loading…",
+)
+def _prev(ctrl: Controller, args: str) -> Reply:
+    track = ctrl.previous()
+    return Reply(f"⏮ Now playing [b]{_esc(track.display)}[/b]")
+
+
+@command("seek", "seek <1:30 | +10 | -10>", "Jump to a time, or move forward or back in seconds.")
+def _seek(ctrl: Controller, args: str) -> Reply:
+    arg = args.strip()
+    try:
+        if arg[:1] in "+-" and arg[1:]:
+            target = ctrl.seek_by(parse_time(arg[1:]) * (-1 if arg[0] == "-" else 1))
+        else:
+            target = ctrl.seek(parse_time(arg))
+    except ValueError:
+        return Reply("Use `seek 1:30`, `seek 90`, `seek +10` or `seek -10`.", ok=False)
+    return Reply(f"Jumped to {format_duration(target)}")
+
+
+@command("ui", "ui", "Open the full-screen interface.", aliases=("tui",))
+def _ui(ctrl: Controller, args: str) -> Reply:
+    return Reply("Opening the full-screen interface…", open_ui=True)
+
+
 @command("now", "now", "Show what is playing.", aliases=("status", "np"))
 def _now(ctrl: Controller, args: str) -> Reply:
     return Reply(status_line(ctrl))
@@ -243,6 +274,20 @@ def _quit(ctrl: Controller, args: str) -> Reply:
 
 
 # -- helpers ----------------------------------------------------------------
+
+
+def parse_time(text: str) -> float:
+    """Parse `90`, `1:30` or `1:02:03` into seconds."""
+    parts = text.strip().split(":")
+    if not text.strip() or len(parts) > 3:
+        raise ValueError(text)
+    seconds = 0.0
+    for part in parts:
+        value = float(part)
+        if value < 0:
+            raise ValueError(text)
+        seconds = seconds * 60 + value
+    return seconds
 
 
 def status_line(ctrl: Controller, with_next: bool = True) -> str:

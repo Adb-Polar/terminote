@@ -274,3 +274,67 @@ def test_queued_song_keeps_autoplay_picks_and_empty_mix_is_not_refetched():
     player.finish()
     assert [s[0] for s in started] == ["a", "c", "r1"]
     assert source.related_calls.count("r1") == 1
+
+
+# -- previous, seek, queue editing --------------------------------------------
+
+
+def test_previous_restarts_after_threshold():
+    ctrl, _, player, _ = _setup(autoplay=False)
+    ctrl.play("alpha")
+    ctrl.play("bravo")
+    player.position = 30
+    assert ctrl.previous().id == "b"
+    assert player.position == 0
+
+
+def test_previous_goes_back_and_next_returns():
+    ctrl, _, player, _started = _setup(autoplay=False)
+    ctrl.play("alpha")
+    ctrl.play("bravo")
+    player.position = 1
+    assert ctrl.previous().id == "a"
+    assert ctrl.up_next().id == "b"
+    assert [t.id for t in ctrl.played()] == ["a"]
+    assert ctrl.skip().id == "b"
+
+
+def test_previous_on_first_song_restarts():
+    ctrl, _, player, _ = _setup(autoplay=False)
+    ctrl.play("alpha")
+    player.position = 1
+    assert ctrl.previous().id == "a"
+    assert player.position == 0
+
+
+def test_seek_clamps():
+    ctrl, _, player, _ = _setup(autoplay=False)
+    ctrl.play("alpha")
+    assert ctrl.seek(-5) == 0
+    assert ctrl.seek(10_000) == 199  # duration 200
+    player.position = 50
+    assert ctrl.seek_by(10) == 60
+    ctrl.stop()
+    with pytest.raises(NothingPlaying):
+        ctrl.seek(5)
+
+
+def test_add_to_queue_next_up_and_move():
+    ctrl, source, _, _ = _setup(autoplay=False)
+    ctrl.play("alpha")
+    b, c = source.by_query["bravo"], source.by_query["charlie"]
+    assert ctrl.add_to_queue(b) == 1
+    assert ctrl.add_to_queue(c, next_up=True) == 1
+    assert [t.id for t in ctrl.queue.items()] == ["c", "b"]
+    ctrl.move_in_queue(2, 1)
+    assert [t.id for t in ctrl.queue.items()] == ["b", "c"]
+
+
+def test_listener_unsubscribe(ctrl, player):
+    seen = []
+    remove = ctrl.on_end(lambda t, r: seen.append(t))
+    remove()
+    remove()  # twice is fine
+    ctrl.play("song")
+    player.finish()
+    assert seen == []

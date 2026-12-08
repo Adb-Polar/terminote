@@ -50,18 +50,21 @@ def repl(ctrl: Controller, first: str | None = None) -> None:
 
     from terminote.commands import status_line
 
+    ui_open = threading.Event()  # the TUI prints its own notices while it is open
+
     def on_end(track: Track, reason: EndReason) -> None:
-        if reason is EndReason.ERROR:
+        if reason is EndReason.ERROR and not ui_open.is_set():
             console.print(f"[red]Playback failed for {escape(track.display)}.[/red]")
 
     def on_start(track: Track, origin: Origin) -> None:
         # Songs the user started get their own reply; announce the automatic ones.
-        if threading.current_thread() is not threading.main_thread():
+        if threading.current_thread() is not threading.main_thread() and not ui_open.is_set():
             label = "autoplay" if origin is Origin.AUTOPLAY else "from queue"
             console.print(f"▶ Now playing [b]{escape(track.display)}[/b] [dim]({label})[/dim]")
 
     def on_error(message: str) -> None:
-        console.print(f"[yellow]{escape(message)}[/yellow]")
+        if not ui_open.is_set():
+            console.print(f"[yellow]{escape(message)}[/yellow]")
 
     ctrl.on_end(on_end)
     ctrl.on_start(on_start)
@@ -88,23 +91,45 @@ def repl(ctrl: Controller, first: str | None = None) -> None:
         f"[b]terminote[/b] {__version__} · type [cyan]play <song title>[/cyan], "
         "[cyan]help[/cyan] or [cyan]quit[/cyan]"
     )
+
+    def open_ui() -> None:
+        ui_open.set()
+        try:
+            run_ui(ctrl)
+        finally:
+            ui_open.clear()
+        console.print("[dim]Back at the prompt. Type [cyan]ui[/cyan] to go back.[/dim]")
+
     if first:
         reply = execute(ctrl, first)
         render(reply)
         if reply and reply.quit:
             return
-    with patch_stdout(raw=True):
-        while True:
-            try:
-                line = session.prompt("♪ ")
-            except KeyboardInterrupt:
-                continue
-            except EOFError:
-                break
-            reply = execute(ctrl, line)
-            render(reply)
-            if reply and reply.quit:
-                break
+        if reply and reply.open_ui:
+            open_ui()
+    while True:
+        # patch_stdout must be off while the full-screen UI owns the terminal.
+        with patch_stdout(raw=True):
+            while True:
+                try:
+                    line = session.prompt("♪ ")
+                except KeyboardInterrupt:
+                    continue
+                except EOFError:
+                    return
+                reply = execute(ctrl, line)
+                render(reply)
+                if reply and reply.quit:
+                    return
+                if reply and reply.open_ui:
+                    break
+        open_ui()
+
+
+def run_ui(ctrl: Controller) -> None:
+    from terminote.tui import TerminoteApp
+
+    TerminoteApp(ctrl).run()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -116,7 +141,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "command",
         nargs=argparse.REMAINDER,
-        help="optional first command, e.g. `terminote play lofi hip hop`",
+        help="optional first command, e.g. `terminote play lofi hip hop`. "
+        "`terminote ui` opens the full-screen interface.",
     )
     args = parser.parse_args(argv)
 
@@ -128,7 +154,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     try:
-        repl(ctrl, " ".join(args.command) or None)
+        if args.command[:1] in (["ui"], ["tui"]):
+            run_ui(ctrl)
+        else:
+            repl(ctrl, " ".join(args.command) or None)
     finally:
         ctrl.close()
     return 0
