@@ -145,6 +145,83 @@ def _stop(ctrl: Controller, args: str) -> Reply:
     return Reply(f"⏹ Stopped [b]{_esc(track.display)}[/b]")
 
 
+@command(
+    "queue",
+    "queue [song title]",
+    "Add a song to the queue, or list the queue.",
+    aliases=("add", "enqueue"),
+    busy="Searching…",
+)
+def _queue(ctrl: Controller, args: str) -> Reply:
+    query = strip_quotes(args)
+    if query.lower() == "clear":
+        return _clear(ctrl, "")
+    if query:
+        track, position = ctrl.enqueue(query)
+        if position == 0:
+            return Reply(f"▶ Now playing [b]{_esc(track.display)}[/b] {_len(track.duration)}")
+        return Reply(f"Queued [b]{_esc(track.display)}[/b] [dim]#{position}[/dim]")
+    return Reply(queue_listing(ctrl))
+
+
+@command(
+    "skip",
+    "skip",
+    "Play the next song in the queue or from autoplay.",
+    aliases=("next", "n"),
+    busy="Loading next song…",
+)
+def _skip(ctrl: Controller, args: str) -> Reply:
+    track = ctrl.skip()
+    if track is None:
+        return Reply("Nothing up next, so playback stopped.")
+    return Reply(f"⏭ Now playing [b]{_esc(track.display)}[/b] {_len(track.duration)}")
+
+
+@command(
+    "remove", "remove <number>", "Remove a song from the queue by its number.", aliases=("rm",)
+)
+def _remove(ctrl: Controller, args: str) -> Reply:
+    try:
+        track = ctrl.queue.remove(int(args))
+    except (ValueError, IndexError):
+        return Reply(f"Give a queue number from 1 to {len(ctrl.queue)}.", ok=False)
+    return Reply(f"Removed [b]{_esc(track.display)}[/b] from the queue.")
+
+
+@command("clear", "clear", "Empty the queue.")
+def _clear(ctrl: Controller, args: str) -> Reply:
+    count = ctrl.queue.clear()
+    return Reply(f"Cleared {count} song{'s' if count != 1 else ''} from the queue.")
+
+
+@command("vol", "vol [0-100 | +n | -n]", "Show or set the volume.", aliases=("volume", "v"))
+def _vol(ctrl: Controller, args: str) -> Reply:
+    arg = args.strip().rstrip("%")
+    if not arg:
+        return Reply(f"Volume {ctrl.volume}")
+    try:
+        amount = int(arg)
+    except ValueError:
+        return Reply("Use `vol 50`, `vol +10` or `vol -10`.", ok=False)
+    target = ctrl.volume + amount if arg[0] in "+-" else amount
+    if arg[0] not in "+-" and not 0 <= target <= 100:
+        return Reply("Volume goes from 0 to 100.", ok=False)
+    return Reply(f"Volume {ctrl.set_volume(target)}")
+
+
+@command("autoplay", "autoplay [on|off]", "Play related songs when the queue runs out.")
+def _autoplay(ctrl: Controller, args: str) -> Reply:
+    arg = args.strip().lower()
+    if arg in ("on", "true", "yes", "1"):
+        ctrl.set_autoplay(True)
+    elif arg in ("off", "false", "no", "0"):
+        ctrl.set_autoplay(False)
+    elif arg:
+        return Reply("Use `autoplay on` or `autoplay off`.", ok=False)
+    return Reply(f"Autoplay is {'on' if ctrl.autoplay else 'off'}.")
+
+
 @command("now", "now", "Show what is playing.", aliases=("status", "np"))
 def _now(ctrl: Controller, args: str) -> Reply:
     return Reply(status_line(ctrl))
@@ -155,7 +232,8 @@ def _help(ctrl: Controller, args: str) -> Reply:
     rows = []
     for cmd in REGISTRY.commands.values():
         alias = f" [dim]({', '.join(cmd.aliases)})[/dim]" if cmd.aliases else ""
-        rows.append(f"  [cyan]{_esc(cmd.usage):<20}[/cyan] {cmd.help}{alias}")
+        usage = _esc(f"{cmd.usage:<24}")
+        rows.append(f"  [cyan]{usage}[/cyan] {cmd.help}{alias}")
     return Reply("\n".join(rows))
 
 
@@ -167,13 +245,37 @@ def _quit(ctrl: Controller, args: str) -> Reply:
 # -- helpers ----------------------------------------------------------------
 
 
-def status_line(ctrl: Controller) -> str:
+def status_line(ctrl: Controller, with_next: bool = True) -> str:
     now = ctrl.now_playing()
     if now.track is None:
-        return "Nothing playing."
-    icon = "⏸" if now.state is State.PAUSED else "▶"
-    progress = f"{format_duration(now.position)} / {format_duration(now.duration)}"
-    return f"{icon} [b]{_esc(now.track.display)}[/b] [dim]{progress} · vol {now.volume}[/dim]"
+        line = "Nothing playing."
+    else:
+        icon = "⏸" if now.state is State.PAUSED else "▶"
+        progress = f"{format_duration(now.position)} / {format_duration(now.duration)}"
+        line = f"{icon} [b]{_esc(now.track.display)}[/b] [dim]{progress} · vol {now.volume}[/dim]"
+    if with_next and now.up_next is not None:
+        line += f"\n[dim]Up next:[/dim] {_esc(now.up_next.display)}"
+    return line
+
+
+def up_next_line(ctrl: Controller) -> str:
+    nxt = ctrl.up_next()
+    return f"Up next: {nxt.display}" if nxt else ""
+
+
+def queue_listing(ctrl: Controller) -> str:
+    items = ctrl.queue.items()
+    autoplay = "on" if ctrl.autoplay else "off"
+    if not items:
+        nxt = ctrl.up_next()
+        tail = f" Up next from autoplay: {_esc(nxt.display)}" if nxt else ""
+        return f"The queue is empty. [dim]Autoplay is {autoplay}.[/dim]{tail}"
+    lines = [
+        f"  [cyan]{i:>2}.[/cyan] {_esc(t.display)} [dim]{format_duration(t.duration)}[/dim]"
+        for i, t in enumerate(items, 1)
+    ]
+    lines.append(f"[dim]Autoplay is {autoplay}.[/dim]")
+    return "\n".join(lines)
 
 
 def _len(seconds: float | None) -> str:

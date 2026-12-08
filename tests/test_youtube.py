@@ -103,3 +103,30 @@ def test_clean_error_handles_empty():
 def test_clean_error_strips_color_and_cause():
     exc = RuntimeError("\x1b[0;31mERROR:\x1b[0m offline (caused by ProxyError('x'))")
     assert clean_error(exc) == "offline"
+
+
+def test_related_uses_youtube_mix_and_drops_seed():
+    ydl = FakeYDL(
+        {
+            "entries": [
+                {"id": "seed", "title": "Seed"},
+                {"id": "r1", "title": "One", "url": "https://www.youtube.com/watch?v=r1"},
+                None,
+                {"id": "r2", "title": "Two"},
+            ]
+        }
+    )
+    tracks = YouTubeSource(ydl).related(Track(id="seed", title="Seed", url="u"), limit=5)
+    assert ydl.calls == ["https://www.youtube.com/watch?v=seed&list=RDseed"]
+    assert ydl.opts["noplaylist"] is False
+    assert ydl.opts["playlistend"] == 6
+    assert [t.id for t in tracks] == ["r1", "r2"]
+
+
+def test_related_errors_are_wrapped():
+    with pytest.raises(SourceError, match="related"):
+        YouTubeSource(FakeYDL(error=RuntimeError("x"))).related(Track(id="s", title="t", url="u"))
+
+
+def test_related_without_id_is_empty():
+    assert YouTubeSource(FakeYDL()).related(Track(id="", title="t", url="u")) == []

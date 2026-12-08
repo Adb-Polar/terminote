@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import argparse
 import sys
+import threading
 
 from rich.console import Console
 
 from terminote import __version__
 from terminote.commands import REGISTRY, Reply, dispatch, parse, run
 from terminote.config import Config, ConfigError
-from terminote.controller import Controller
+from terminote.controller import Controller, Origin
 from terminote.models import Track
 from terminote.player.base import EndReason, PlayerError
 
@@ -21,7 +22,7 @@ def build_controller(config: Config) -> Controller:
     from terminote.player.mpv_player import MpvPlayer
     from terminote.sources.youtube import YouTubeSource
 
-    return Controller(YouTubeSource(), MpvPlayer(volume=config.volume))
+    return Controller(YouTubeSource(), MpvPlayer(volume=config.volume), autoplay=config.autoplay)
 
 
 def render(reply: Reply | None) -> None:
@@ -45,22 +46,36 @@ def repl(ctrl: Controller, first: str | None = None) -> None:
     from prompt_toolkit.completion import WordCompleter
     from prompt_toolkit.history import InMemoryHistory
     from prompt_toolkit.patch_stdout import patch_stdout
+    from rich.markup import escape
 
     from terminote.commands import status_line
 
     def on_end(track: Track, reason: EndReason) -> None:
         if reason is EndReason.ERROR:
-            console.print(f"[red]Playback failed for {track.display}.[/red]")
-        else:
-            console.print(f"[dim]Finished {track.display}.[/dim]")
+            console.print(f"[red]Playback failed for {escape(track.display)}.[/red]")
 
-    ctrl.subscribe(on_end)
+    def on_start(track: Track, origin: Origin) -> None:
+        # Songs the user started get their own reply; announce the automatic ones.
+        if threading.current_thread() is not threading.main_thread():
+            label = "autoplay" if origin is Origin.AUTOPLAY else "from queue"
+            console.print(f"▶ Now playing [b]{escape(track.display)}[/b] [dim]({label})[/dim]")
+
+    def on_error(message: str) -> None:
+        console.print(f"[yellow]{escape(message)}[/yellow]")
+
+    ctrl.on_end(on_end)
+    ctrl.on_start(on_start)
+    ctrl.on_error(on_error)
 
     def toolbar():
         from prompt_toolkit.formatted_text import ANSI
 
+        line = status_line(ctrl, with_next=False)
+        nxt = ctrl.up_next()
+        if nxt is not None:
+            line += f"  [dim]Up next:[/dim] {escape(nxt.display)}"
         with console.capture() as cap:
-            console.print(status_line(ctrl), end="")
+            console.print(line, end="", no_wrap=True, overflow="ellipsis")
         return ANSI(cap.get())
 
     session: PromptSession = PromptSession(

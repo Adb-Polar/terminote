@@ -18,6 +18,10 @@ class Source(Protocol):
         """Return up to `limit` tracks matching `query`, best match first."""
         ...
 
+    def related(self, track: Track, limit: int = 10) -> list[Track]:
+        """Return songs similar to `track`, for autoplay. May be empty."""
+        ...
+
     def resolve(self, track: Track) -> str:
         """Return a URL or path the player can stream for `track`."""
         ...

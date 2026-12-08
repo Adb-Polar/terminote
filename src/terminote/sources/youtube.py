@@ -82,6 +82,28 @@ class YouTubeSource:
         entries = [e for e in (info or {}).get("entries") or [] if e]
         return [entry_to_track(e) for e in entries]
 
+    def related(self, track: Track, limit: int = 10) -> list[Track]:
+        """Songs from the track's YouTube Mix (the auto-generated `RD<id>` playlist)."""
+        if not track.id:
+            return []
+        url = f"https://www.youtube.com/watch?v={track.id}&list=RD{track.id}"
+        opts = {
+            **_BASE_OPTS,
+            "noplaylist": False,
+            "extract_flat": "in_playlist",
+            "playlistend": limit + 1,  # the mix starts with the seed song itself
+        }
+        try:
+            with self._ydl_factory(opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+        except Exception as exc:
+            raise SourceError(
+                f"Could not load songs related to {track.title!r}: {clean_error(exc)}"
+            ) from exc
+        entries = [e for e in (info or {}).get("entries") or [] if e and e.get("id")]
+        tracks = [entry_to_track(e) for e in entries if e["id"] != track.id]
+        return tracks[:limit]
+
     def resolve(self, track: Track) -> str:
         if track.stream_url:
             return track.stream_url

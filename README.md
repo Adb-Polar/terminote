@@ -39,16 +39,27 @@ You can also pass a first command: `terminote play lofi hip hop`.
 
 | Command | What it does |
 | --- | --- |
-| `play <song title>` (`p`) | Search YouTube and stream the top result. Bare `play` resumes. |
-| `pause` | Pause. |
-| `resume` (`continue`) | Resume. |
-| `toggle` (`t`) | Pause or resume. |
-| `stop` | Stop playback. |
-| `now` (`status`, `np`) | Show the current song, position and volume. |
+| `play <song title>` (`p`) | Search YouTube and play the top result now. Bare `play` resumes. |
+| `queue <song title>` (`add`) | Add a song to the queue. Plays right away if nothing is playing. |
+| `queue` | List the queue. `queue clear` (or `clear`) empties it. |
+| `remove <number>` (`rm`) | Remove a song from the queue. |
+| `skip` (`next`, `n`) | Play the next song. |
+| `pause` / `resume` / `toggle` (`t`) | Pause and resume. |
+| `stop` | Stop playback. The queue is kept. |
+| `vol [0-100 \| +n \| -n]` (`v`) | Show or set the volume, e.g. `vol 60` or `vol -10`. |
+| `autoplay [on\|off]` | When the queue runs out, keep playing related songs. On by default. |
+| `now` (`status`, `np`) | Show the current song, position, volume and what's up next. |
 | `help` (`?`) | List commands. |
 | `quit` (`exit`, `q`, Ctrl-D) | Exit. |
 
-The bottom bar always shows what's playing. Tab completes command names.
+The bottom bar always shows what's playing and what's up next. Tab completes command names.
+
+### Queue and autoplay
+
+Songs you `queue` always play before autoplay picks. When the queue is empty, autoplay
+pulls related songs from the current song's YouTube Mix and skips anything you played
+recently (including re-uploads of the same song). The next song's stream is fetched while
+the current one plays, so there's no gap between songs.
 
 ## Config
 
@@ -58,7 +69,8 @@ Optional. terminote reads `config.toml` from your config folder
 
 ```toml
 [player]
-volume = 80   # 0 to 100
+volume = 80      # 0 to 100
+autoplay = true  # play related songs when the queue runs out
 ```
 
 ## Development
@@ -78,18 +90,20 @@ src/terminote/
   commands.py     command registry and parsing, shared by every front end
   controller.py   playback controller: the one API that UIs drive
   config.py       TOML config and data paths
+  queue.py        play queue and recently-played history
   models.py       Track and helpers
   sources/        where music comes from (youtube.py; local and Spotify import later)
   player/         audio backends (mpv_player.py)
 ```
 
 New commands go in `commands.py` with the `@command` decorator. The queue, autoplay, TUI,
-lyrics and the rest of the roadmap build on `Controller` and its `subscribe()` end-of-track hook.
+lyrics and the rest of the roadmap build on `Controller` and its `on_start`, `on_end` and
+`on_error` hooks.
 
 ## Roadmap
 
-1. **MVP**: `play <title>`, pause, resume, stop. *(this release)*
-2. Queue, skip, volume, autoplay of related songs.
+1. **MVP**: `play <title>`, pause, resume, stop. *(done)*
+2. **Queue, skip, volume, autoplay of related songs.** *(this release)*
 3. Clickable TUI (Textual).
 4. Browse and playlists (local, YouTube and Spotify import).
 5. Synced lyrics (LRCLIB), media keys and notifications, offline downloads, sleep timer,
